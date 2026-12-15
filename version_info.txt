@@ -1,8 +1,8 @@
 # UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
-        filevers=(1, 4, 5, 0),
-        prodvers=(1, 4, 5, 0),
+        filevers=(1, 5, 0, 0),
+        prodvers=(1, 5, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -15,14 +15,14 @@ VSVersionInfo(
       StringTable(
         '080404B0',
         [
-          StringStruct('CompanyName', 'A股盯盘小窗'),
+          StringStruct('CompanyName', '1187574340yangping-hash'),
           StringStruct('FileDescription', 'A股盯盘小窗 · 自选与持仓行情工具'),
-            StringStruct('FileVersion', '1.4.5.0'),
+            StringStruct('FileVersion', '1.5.0.0'),
           StringStruct('InternalName', 'AStockFloater'),
-          StringStruct('LegalCopyright', 'Copyright © 2026 A股盯盘小窗'),
+          StringStruct('LegalCopyright', '原作 xuanxuanjushi · 持仓版修改 © 2026 1187574340yangping-hash'),
           StringStruct('OriginalFilename', 'A股盯盘小窗.exe'),
           StringStruct('ProductName', 'A股盯盘小窗 · 持仓版'),
-            StringStruct('ProductVersion', '1.4.5')
+            StringStruct('ProductVersion', '1.5.0')
         ]
       )
     ]),

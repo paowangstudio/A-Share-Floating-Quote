@@ -22,20 +22,46 @@
 
 > 交互入口 → 显示分区 → 数据层 → 稳定性支撑，四个层次一目了然。
 
+## 持仓版 v1.5.0
+
+基于 [xuanxuanjushi 的原项目](https://github.com/xuanxuanjushi/A-Share-Floating-Quote) 开发。持仓版由 [1187574340yangping-hash](https://github.com/1187574340yangping-hash) 维护。见 [版权及第三方声明](NOTICE.md)。
+
+- 鼠标悬停查看个股，移开收起。右键切换金额或百分比，汇总与个股同步。双击进入完整窗口，Esc 收起，Shift + 右键隐藏小条。
+- 右键选择“截图导入持仓”，粘贴或选择带完整表头的截图。中文 OCR 在本机运行，英文 OCR 可辅助复核数字。请逐行核对证券代码、数量、成本与币种。港币持仓和负成本暂不支持同步。未勾选或未拍到的持仓保留。
+- 分享预览可控制名称、金额与市值是否显示。快速复制默认遮挡这些字段，仍会显示涨跌幅和收益率。只想分享整体表现时，请选“只晒收益率”。
+- 今日盈亏按当前持仓估算，未计入当日成交变动。可用资金需手动更新。行情可能延迟或使用缓存。
+
+### 隐私与升级
+
+程序会向行情服务查询证券代码或名称。截图导入页的“联网匹配代码”需确认后才会把待查名称发给东方财富。截图、数量和成本不随该查询发送。剪贴板内容可能被系统历史或云同步保留。
+
+EXE 使用 `%APPDATA%/AStockFloater/settings.json`，源码使用 `config/settings.json`。两处均可能包含个人财务信息。源码用户升级前请先在仓库外备份配置，本版开始不再跟踪本机配置。首次运行会使用默认设置。
+
+### 从源码构建
+
+在带 Tcl/Tk 的 Windows x64 Python 3.13 环境中执行以下命令。截图识别需要 Windows 简体中文 OCR 组件，建议同时安装英文 OCR。
+
+```powershell
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests
+python -m PyInstaller --noconfirm "A股盯盘小窗.spec"
+```
+
 ## 下载
 
-免安装便携版在 [Releases](https://github.com/1187574340yangping-hash/A-Share-Floating-Quote/releases/latest) 页面：
+已发布的历史便携版在 [Releases](https://github.com/1187574340yangping-hash/A-Share-Floating-Quote/releases/latest) 页面：
 
 | 文件 | 说明 |
 | --- | --- |
-| A股盯盘小窗_持仓版.exe | 双击即可使用，不需要安装 Python |
+| AStockFloater-Holdings-v*.exe | 双击即可使用，不需要安装 Python |
 
 ## 版本迭代
 
-当前版本 **v1.4.5**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前源码版本 **v1.5.0**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 | 版本 | 日期 | 主要更新 |
 | --- | --- | --- |
+| v1.5.0 | 2026-12-15 | 迷你持仓条、金额与百分比、隐私分享、截图识别与对比同步 |
 | v1.4.5 | 2026-12-01 | 修复半透明及完全透明区域右键菜单和滚轮事件丢失 |
 | v1.4.4 | 2026-12-01 | 页头采用 48 像素高度下限，放大拖动区并补齐连续色带 |
 | v1.4.3 | 2026-12-01 | 顶部左侧新增专用 `⠿` 拖动手柄，完全透明时也容易抓取 |

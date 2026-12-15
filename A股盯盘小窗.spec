@@ -1,14 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import sys
+from PyInstaller.utils.hooks import collect_data_files
 from pathlib import Path
 tcl_root = Path(sys.base_prefix) / 'tcl'
 
 a = Analysis(
     ['app.py'],
     pathex=[str(Path(sys.base_prefix) / 'Lib'), str(Path(sys.base_prefix) / 'DLLs')],
-    binaries=[],
-    datas=[('assets\\app_icon.ico', 'assets'),
+    binaries=[(str(Path(__import__('tkinterdnd2').__file__).parent/'tkdnd/win-x64/*.dll'),'tkinterdnd2/tkdnd/win-x64')],
+    datas=collect_data_files('winrt',includes=['**/*.pywinrt'])+collect_data_files('tkinterdnd2',includes=['tkdnd/win-x64/*'],excludes=[])+[('assets\\app_icon.ico', 'assets'),
            (str(tcl_root / 'tcl8.6'), '_tcl_data'),
            (str(tcl_root / 'tk8.6'), '_tk_data'),
            (str(tcl_root / 'tcl8'), 'tcl8')],

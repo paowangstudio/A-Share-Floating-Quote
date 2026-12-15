@@ -136,6 +136,10 @@ class AppSettings:
     window_height: int = 0
     chart_width: int = 360
     chart_height: int = 220
+    mini_percent: bool = False
+    mini_x: int | None = None
+    mini_y: int | None = None
+    cash_balance: float = 0.0
     last_view: str = "watchlist"
     start_with_windows: bool = False
     start_hidden: bool = False
@@ -338,6 +342,9 @@ def settings_from_dict(raw: dict[str, Any]) -> AppSettings:
         window_height=max(0, _visible_position(raw.get("window_height"), 0)),
         chart_width=max(240, min(900, _visible_position(raw.get("chart_width"), 360))),
         chart_height=max(147, min(550, _visible_position(raw.get("chart_height"), 220))),
+        mini_percent=raw.get("mini_percent") is True,
+        mini_x=raw.get("mini_x"), mini_y=raw.get("mini_y"),
+        cash_balance=_safe_float(raw.get("cash_balance", 0)),
         last_view=normalize_view(raw.get("last_view", "watchlist")),
         start_with_windows=bool(raw.get("start_with_windows", False)),
         start_hidden=bool(raw.get("start_hidden", False)),

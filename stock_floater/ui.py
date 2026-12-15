@@ -15,6 +15,7 @@ from .chart_data import (
     stock_chart_target,
 )
 from .chart_popup import ChartPopup
+from . import share_card
 from .config import (
     AppSettings,
     BoardItem,
@@ -60,7 +61,7 @@ from .windowing import (
 from .tray import TrayIcon
 
 
-APP_VERSION = "v1.4.5"
+APP_VERSION = "v1.5.0"
 REPO_URL = "https://github.com/1187574340yangping-hash/A-Share-Floating-Quote"
 MIN_MAIN_SCALE = 0.5
 MAX_MAIN_SCALE = 1.8
@@ -282,6 +283,12 @@ class StockFloaterApp:
             )
         else:
             self.root.geometry(f"+{self.settings.window_x}+{self.settings.window_y}")
+        self._compact = True
+        self._peek = False
+        self._mini_xy = (getattr(self.settings,'mini_x',None),getattr(self.settings,'mini_y',None))
+        if None in self._mini_xy:
+            self._mini_xy = (max(0,self.root.winfo_screenwidth()-252), 90)
+        self.root.geometry("224x28+%d+%d" % self._mini_xy)
         self._apply_window_icon(self.root)
 
         # Background-only translucency: text stays fully opaque on root, while
@@ -507,6 +514,8 @@ class StockFloaterApp:
         self.startup_var = tk.BooleanVar(value=is_startup_enabled())
         self.start_hidden_var = tk.BooleanVar(value=self.settings.start_hidden)
         self.menu = tk.Menu(self.root, tearoff=False)
+        self.menu.add_command(label="分享收益图片…",command=self._open_share)
+        self.menu.add_command(label="截图导入持仓…",command=self._import_picture)
         self.menu.add_command(label="快速添加持仓...", command=self.open_holding_editor)
         self.menu.add_command(label="设置", command=self.open_settings)
         self.menu.add_command(label="缩放", command=self.open_scale)
@@ -539,7 +548,7 @@ class StockFloaterApp:
         self.root.bind("<Control-comma>", lambda _event: self.open_settings())
         self.root.bind("<Control-r>", lambda _event: self.request_refresh())
         self.root.bind("<Control-Tab>", self._toggle_active_view)
-        self.root.bind("<Control-h>", lambda _event: self.hide_window())
+        self.root.bind("<Control-h>", lambda _event: self.minimize_window())
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         # Solid hit targets avoid transparent-color click-through at the edges.
         # 无边框（v1.2.0）：这圈热区不再画成黑框，而是取「紧挨着它的内容颜色」，
@@ -560,6 +569,35 @@ class StockFloaterApp:
             self._tray = TrayIcon(self.icon_path)
         except OSError as exc:
             self._tray_error = str(exc)
+        self.mini = tk.Canvas(self.root,highlightthickness=0,bd=0,bg="#f2f4f6")
+        self._share=None
+        self.mini.bind("<Control-Button-1>",lambda e:self._open_share() or "break")
+        self.mini.bind("<Enter>",lambda e:self._peek_mode(True))
+        self.mini.bind("<Leave>",lambda e:self._peek_mode(False))
+        self.mini.bind("<ButtonPress-1>",self.start_title_drag)
+        self.mini.bind("<B1-Motion>",self.on_title_drag)
+        self.mini.bind("<ButtonRelease-1>",self._mini_release)
+        self.mini.bind("<Double-Button-1>",self._full_mode)
+        self._mini_menu=tk.Menu(self.root,tearoff=False)
+        self._mini_menu.add_command(label="复制遮敏图",command=self._quick_copy)
+        self._mini_menu.add_command(label="分享预览…",command=self._open_share)
+        self._mini_menu.add_command(label="截图导入持仓…",command=self._import_picture)
+        self._mini_menu.add_separator()
+        self._percent_choice=tk.BooleanVar(self.root,value=self.settings.mini_percent)
+        for caption,mode in (("金额模式",False),("百分比模式",True)):
+            self._mini_menu.add_radiobutton(label=caption,variable=self._percent_choice,
+                                            value=mode,command=self._change_mini_unit)
+        self._mini_menu.add_separator()
+        self._mini_menu.add_command(label="隐藏小窗",command=self.minimize_window)
+        self._mini_menu.add_cascade(label="更多",menu=self.menu)
+        self.mini.bind("<ButtonPress-3>",lambda e:"break")
+        self.mini.bind("<Shift-ButtonPress-3>",self._quick_hide)
+        self.mini.bind("<ButtonRelease-3>",self._mini_popup)
+        self.mini.bind("<Shift-ButtonRelease-3>",lambda e:"break")
+        self.mini.bind("<B3-Motion>",lambda e:"break")
+        self.root.bind("<Escape>",lambda e:self._quick_hide(e) if self._compact else self._small_mode())
+        self.title_label.bind("<Double-Button-1>",lambda e:self._small_mode())
+        self._small_mode()
         self._tray_job = self.root.after(100, self._poll_tray)
         create_wake_event()
         self._wake_job = self.root.after(250, self._poll_wake)
@@ -659,6 +697,217 @@ class StockFloaterApp:
             self._update_render_rows(rows)
         self.root.update_idletasks()
         self._update_scroll_region()
+        if self._compact:
+            self._draw_mini(quotes)
+
+    def _dismiss_share(self):
+        if self._share:
+            self._share.destroy()
+            self._share=None
+
+    def _open_share(self):
+        if self._hidden: return
+        if self._share:
+            self._share.lift()
+            return
+        from tkinter import filedialog
+        from PIL import ImageTk
+        self._peek_mode(False)
+        w=self._share=tk.Toplevel(self.root)
+        w.title("分享预览")
+        w.resizable(False,False)
+        w.attributes("-topmost",True)
+        w.configure(bg="#eef1f6")
+        w.protocol("WM_DELETE_WINDOW",self._dismiss_share)
+        w.bind("<Escape>",lambda e:self._dismiss_share())
+        w.bind("<Button-3>",self._quick_hide)
+        hs=self._visible_holdings()
+        rows=[self._position(h,self.last_stock_quotes.get(self._holding_key(h))) for h in hs]
+        when=(self._last_quote_update or datetime.now()).strftime("%Y.%m.%d   %H:%M")
+        cached=getattr(self,"_holding_cache",False) or self._quote_failed
+        bar=tk.Frame(w,bg="#eef1f6")
+        bar.pack(fill="x",padx=12,pady=(12,0))
+        preview=tk.Label(w,bg="#eef1f6",bd=0)
+        preview.pack()
+        status=tk.Label(w,bg="#eef1f6",fg="#495970",font=("Microsoft YaHei UI",9))
+        status.pack()
+        actions=tk.Frame(w,bg="#eef1f6")
+        actions.pack(pady=12)
+        def copy():
+            try:
+                share_card.clipboard(preview.source,w.winfo_id())
+                status.configure(text="已复制图片，可直接粘贴")
+            except OSError:
+                status.configure(text="剪贴板正忙，请重试或保存图片")
+        def save():
+            path=filedialog.asksaveasfilename(parent=w,defaultextension=".png",initialfile="收益记录.png",filetypes=[("PNG","*.png")])
+            if path:
+                try:
+                    preview.source.save(path,"PNG")
+                    status.configure(text="图片已保存")
+                except OSError:
+                    status.configure(text="保存失败，请换一个位置")
+        def btn(parent,title,fn):
+            b=tk.Button(parent,text=title,command=fn,relief="flat",bd=0,bg="white",fg="#293d59",font=("Microsoft YaHei UI",10),padx=13,pady=6,cursor="hand2")
+            b.pack(side="left",padx=3)
+            return b
+        opts=tk.Frame(w,bg="#eef1f6")
+        opts.pack(before=preview,pady=6)
+        flags=[tk.BooleanVar(w,value=False) for _ in range(3)]
+        def paint(mode):
+            for i,b in enumerate(tabs):
+                b.configure(bg="#304969" if i==mode else "white",fg="white" if i==mode else "#293d59")
+            for check in checks: check.configure(state="normal" if mode==0 else "disabled")
+            vals=share_card.metrics(hs,rows,mode==1)
+            if mode==0:
+                preview.source=share_card.table(hs,rows,when,cached,*(v.get() for v in flags))
+            else:
+                preview.source=share_card.card(vals,mode==1,when,cached)
+            img=preview.source.copy()
+            img.thumbnail((450,max(250,w.winfo_screenheight()-300)))
+            preview.photo=ImageTk.PhotoImage(img,master=w)
+            preview.configure(image=preview.photo)
+            ready=None not in vals
+            for b in (cp,sv): b.configure(state="normal" if ready else "disabled")
+            info="已显示："+"、".join(t for t,v in zip(labels,flags) if v.get()) if any(v.get() for v in flags) else "已隐藏名称、市值和盈亏金额"
+            status.configure(text=([info,"仅分享整体收益率","仅分享整体盈亏金额"][mode] if ready else "行情不完整，请刷新后重新打开"))
+            w.update_idletasks()
+            w.geometry("+%d+%d"%(max(0,min(self.root.winfo_x(),w.winfo_screenwidth()-w.winfo_width()-15)),max(30,min(self.root.winfo_y()+34,w.winfo_screenheight()-w.winfo_height()-75))))
+        tabs=[btn(bar,t,lambda i=i:paint(i)) for i,t in enumerate(["持仓明细","只晒收益率","只晒金额"])]
+        labels=["名称","盈亏金额","持仓市值"]
+        checks=[]
+        for name,var in zip(labels,flags):
+            check=tk.Checkbutton(opts,text="显示"+name,variable=var,command=lambda:paint(0),bg="#eef1f6",font=("Microsoft YaHei UI",10))
+            check.pack(side="left",padx=4)
+            checks.append(check)
+        cp=btn(actions,"复制图片",copy)
+        sv=btn(actions,"保存 PNG",save)
+        btn(actions,"关闭",self._dismiss_share)
+        paint(0)
+        w.update_idletasks()
+        x=max(0,min(self.root.winfo_x(),w.winfo_screenwidth()-w.winfo_width()-14))
+        y=max(30,min(self.root.winfo_y()+34,w.winfo_screenheight()-w.winfo_height()-70))
+        w.geometry(f"+{x}+{y}")
+        w.focus_set()
+
+    def _import_picture(self):
+        from .ocr_import import open_import
+        open_import(self)
+
+    def _mini_popup(self,event):
+        try:
+            self._mini_menu.tk_popup(event.x_root,event.y_root)
+        finally:
+            self._mini_menu.grab_release()
+        return "break"
+
+    def _quick_copy(self):
+        hs=self._visible_holdings()
+        rows=[self._position(h,self.last_stock_quotes.get(self._holding_key(h))) for h in hs]
+        if None in share_card.metrics(hs,rows,True):
+            msg="行情不全 · 未复制"
+        else:
+            stamp=(self._last_quote_update or datetime.now()).strftime("%Y.%m.%d   %H:%M")
+            try:
+                image=share_card.table(hs,rows,stamp,self._quote_failed,
+                                       names=False,amounts=False,assets=False)
+                share_card.clipboard(image,self.root.winfo_id())
+                msg="已复制遮敏图"
+            except OSError:
+                msg="复制失败 · 请重试"
+        c=self.mini
+        c.delete("copy_notice")
+        box=c.create_rectangle(0,0,224,28,fill="#f2f4f6",outline="",tags="copy_notice")
+        line=c.create_text(112,14,text=msg,fill="#425062",font=("Microsoft YaHei UI",-14),tags="copy_notice")
+        c.after(1150,lambda:c.delete(box,line))
+        return "break"
+
+    def _quick_hide(self,e):
+        self._peek_mode(False)
+        self.minimize_window()
+        return "break"
+
+    def _mini_release(self,e):
+        self._title_drag_start=None
+        if self._drag_job is not None:
+            self.root.after_cancel(self._drag_job)
+            self._flush_title_drag()
+        self._mini_xy=(self.root.winfo_x(),self.root.winfo_y())
+        self.settings.mini_x,self.settings.mini_y=self._mini_xy
+        save_settings(self.settings)
+        return "break"
+
+    def _small_mode(self):
+        if not self._compact:
+            if self._maximized:
+                self.toggle_maximize()
+            self._save_window_geometry()
+        self._compact=True
+        self._peek=False
+        self.mini.place(x=0,y=0,relwidth=1,relheight=1)
+        self.mini.tk.call("raise",self.mini._w)
+        self.root.geometry("224x28+%d+%d" % self._mini_xy)
+        self._draw_mini(self.last_stock_quotes)
+        self._ensure_root_visible()
+        return "break"
+
+    def _full_mode(self,e):
+        self._title_drag_start=None
+        self._compact=False
+        self._peek=False
+        self.mini.place_forget()
+        s=self.settings
+        self.root.geometry("%dx%d+%d+%d"%(s.window_width or 730,s.window_height or 780,s.window_x,s.window_y))
+        self.root.focus_set()
+        self._ensure_root_visible()
+        return "break"
+
+    def _peek_mode(self,on):
+        if not self._compact or self._peek==on or (on and self._title_drag_start):
+            return
+        self._peek=on
+        self._draw_mini(self.last_stock_quotes)
+
+    def _change_mini_unit(self):
+        self.settings.mini_percent=self._percent_choice.get()
+        self._draw_mini(self.last_stock_quotes)
+        save_settings(self.settings)
+
+    def _draw_mini(self,quotes):
+        c=self.mini
+        c.delete("all")
+        hs=self._visible_holdings()
+        rows=[self._position(h,quotes.get(self._holding_key(h))) for h in hs]
+        def label(x,y,t,anchor="w",fg="#425062"):
+            c.create_text(x,y,text=t,fill=fg,font=("Microsoft YaHei UI",-14),anchor=anchor)
+        def tone(value):
+            if value is None or round(value, 2) == 0:
+                return "#425062"
+            return "#b83d44" if value > 0 else "#107654"
+        percent=self.settings.mini_percent
+        values=share_card.metrics(hs,rows,percent)
+        for (x,right,title),value in zip(((9,99,"今"),(117,215,"持")),values):
+            label(x,14,title,fg="#697586")
+            t=share_card.number(value,percent)
+            item=c.create_text(right,14,text=t,anchor="e",fill=tone(value),font=("Microsoft YaHei UI",-14))
+            for size in range(13,7,-1):
+                if c.bbox(item)[0]>=x+16:break
+                c.itemconfigure(item,font=("Microsoft YaHei UI",-size))
+        height=28
+        if self._peek:
+            for h,r in zip(hs,rows):
+                c.create_line(8,height,216,height,fill="#e0e5ea")
+                name=h.name.split("ETF")[0][:5] or h.code[-6:]
+                label(9,height+13,name)
+                label(135,height+13,f"{r[1]:.3f}" if r[1] else "—","e",tone(r[4]))
+                change=r[4] if percent else r[5]
+                item=c.create_text(215,height+13,text=share_card.number(change,percent),
+                                   anchor="e",fill=tone(change),font=("Microsoft YaHei UI",-14))
+                for size in range(13,7,-1):
+                    if c.bbox(item)[0]>=139:break
+                    c.itemconfigure(item,font=("Microsoft YaHei UI",-size))
+                height+=26
+        self.root.geometry(f"224x{height}")
 
     def _build_render_rows(
         self,
@@ -695,6 +944,7 @@ class StockFloaterApp:
 
         if show_holdings:
             accent = next_color()
+        if show_holdings and not holdings:
             rows.append(
                 {"kind": "section", "key": "section:holdings", "text": "我的持仓", "accent": accent}
             )
@@ -703,7 +953,7 @@ class StockFloaterApp:
             rows.append(
                 {
                     "kind": "summary",
-                    "key": "summary:holdings",
+                    "key": "summary:holdings", "positions": [self._position(h, quotes.get(self._holding_key(h))) for h in holdings],
                     "text": f"{base_text} | {profit_text}",
                     "base_text": base_text,
                     "profit_text": profit_text,
@@ -730,7 +980,7 @@ class StockFloaterApp:
                     profit_text, profit_fg, detail_text = self._holding_display(holding, quote)
                     rows.append(
                         {
-                            "kind": "holding",
+                            "kind": "holding", "position": self._position(holding,quote),
                             "key": f"holding:{position}:{holding_key}",
                             "index": row_index,
                             "accent": accent,
@@ -846,7 +1096,9 @@ class StockFloaterApp:
 
         for row_data in rows:
             kind = row_data["kind"]
-            if kind == "section":
+            if kind in ("summary", "holding"):
+                self.row_widgets.append(self._portfolio_row(row_data))
+            elif kind == "section":
                 self.row_widgets.append(self._create_section_row(row_data))
             elif kind == "summary":
                 self.row_widgets.append(self._create_summary_row(row_data))
@@ -929,6 +1181,9 @@ class StockFloaterApp:
                 if isinstance(widget, tk.Widget):
                     setattr(widget, "_stock_row_data", row_data)
             kind = row_data["kind"]
+            if "cells" in widgets:
+                self._paint_portfolio(widgets, row_data)
+                continue
             if kind == "summary":
                 base_label = widgets.get("base_label")
                 if isinstance(base_label, tk.Label):
@@ -1472,6 +1727,7 @@ class StockFloaterApp:
         save_settings(self.settings)
 
     def minimize_window(self) -> None:
+        self._dismiss_share()
         if self._tray is None:
             try:
                 self._tray = TrayIcon(self.icon_path)
@@ -1816,7 +2072,7 @@ class StockFloaterApp:
                 text=detail_text,
                 fg=ROW_MUTED_FG,
                 bg=row_bg,
-                font=self._font(7, "Consolas"),
+                font=self._font(9, "Consolas"),
                 anchor="w",
             )
             detail_label.grid(row=1, column=2, columnspan=3, sticky="w", pady=(0, self._scaled(2)))
@@ -1845,7 +2101,7 @@ class StockFloaterApp:
             fg=str(row_data["percent_fg"]),
             bg=row_bg,
             font=self._font(9, "Consolas", "bold"),
-            width=8,
+            width=20 if row_data.get("kind") == "holding" else 8,
             anchor="e",
             cursor="hand2",
         )
@@ -1925,7 +2181,7 @@ class StockFloaterApp:
             fg=str(row_data["percent_fg"]),
             bg=row_bg,
             font=self._font(9, "Consolas", "bold"),
-            width=8,
+            width=20 if row_data.get("kind") == "holding" else 8,
             anchor="e",
             cursor="hand2",
         )
@@ -1941,6 +2197,103 @@ class StockFloaterApp:
         self._tint_fg_widget(percent_label, row_bg, str(row_data.get("percent_fg", NEUTRAL_COLOR)))
         return widgets
 
+    @staticmethod
+    def _position(h, q):
+        qty = h.amount / h.buy_price if h.buy_price > 0 else 0
+        price = q.price if q and q.price and q.price > 0 and qty else None
+        pct = q.percent if q and price else None
+        value = qty * price if price else None
+        gain = value - h.amount if value is not None else None
+        day = None
+        if pct is not None and pct > -100:
+            digits = 3 if h.code.lower().lstrip("shz").startswith(("5","15","16")) else 2
+            previous = round(price / (1 + pct / 100), digits)
+            day = round(qty * (price - previous), 2)
+        return qty, price, value, gain, pct, day
+
+    def _edit_cash(self, event):
+        from tkinter.simpledialog import askfloat
+        value = askfloat("可用资金", "手动填写可用资金（元），交易后请同步更新", parent=self.root,
+                         initialvalue=self.settings.cash_balance, minvalue=0)
+        if value is not None:
+            self.settings.cash_balance = round(value, 2)
+            self._refresh_rows()
+
+    def _portfolio_row(self, data):
+        summary = data["kind"] == "summary"
+        bg = "#ffffff"
+        root = tk.Frame(self.container, bg=bg)
+        root.pack(fill="x", pady=(0,2))
+        self._tint_bg_widget(root,bg)
+        self._bind_row_drag(root)
+        w = {"root":root, "cells":[]}
+        def grid(weights):
+            f = tk.Frame(root,bg=bg)
+            f.pack(fill="x",padx=self._scaled(10))
+            self._tint_bg_widget(f,bg)
+            for j,weight in enumerate(weights):
+                f.columnconfigure(j,weight=weight,uniform="col")
+            return f
+        def label(f,r,c,text,size,anchor="w",bold=False,span=1,action=None):
+            x = tk.Label(f,text=text,anchor=anchor,bg=bg,fg="#59677b",width=1,
+                         font=self._font(size,weight="bold" if bold else "normal"),bd=0,padx=0,pady=0)
+            x.grid(row=r,column=c,columnspan=span,sticky="ew",pady=(self._scaled(7 if r%2==0 else 2),self._scaled(6 if r%2 else 1)))
+            if action:
+                x.configure(cursor="hand2")
+                x.bind("<Button-1>",action)
+            self._bind_row_drag(x)
+            self._tint_fg_widget(x,bg,"#59677b")
+            w["widget"+str(len(w))]=x
+            if not text:
+                w["cells"].append(x)
+        if summary:
+            f=grid([1,1,1])
+            label(f,0,0,"总资产（元）",10)
+            label(f,0,1,"手动更新资金  ›",9,"e",span=2,action=self._edit_cash)
+            label(f,1,0,"",21,bold=True,span=3)
+            for j,title in enumerate(["今日盈亏（估）","持仓收益","总市值","可用资金（手动）","持仓成本","总仓位"]):
+                r=2+j//3*2
+                action=self._edit_cash if j==3 else None
+                label(f,r,j%3,title,9,action=action)
+                label(f,r+1,j%3,"",12,bold=True,action=action)
+        f=grid([30,20,13,17,20])
+        for j,title in enumerate(["名称 / 市值","持仓盈亏","持仓","现价 / 成本","今日盈亏"]):
+            anchor="e" if j else "w"
+            if summary:
+                label(f,1,j,title,9,anchor)
+            else:
+                action=lambda e,d=data: self.show_chart(d["chart_target"],"intraday")
+                label(f,0,j,"",10 if j==0 else 11,anchor,True,action=action)
+                label(f,1,j,"",9,anchor,action=action)
+        return w
+
+    def _paint_portfolio(self,w,d):
+        ink,muted="#192537","#54657a"
+        def color(n):
+            return "#c82c39" if n and n>0 else "#008455" if n and n<0 else ink
+        def fmt(n,spec=",.2f"):
+            return format(n,spec) if n is not None else "—"
+        def total(idx):
+            nums=[x[idx] for x in d["positions"]]
+            return sum(nums) if None not in nums else None
+        if d["kind"]=="summary":
+            cash=self.settings.cash_balance
+            value,gain,day=total(2),total(3),total(5)
+            assets=value+cash if value is not None else None
+            cells=[(fmt(assets),ink),(fmt(day,"+,.2f"),color(day)),(fmt(gain,"+,.2f"),color(gain)),
+                   (fmt(value),ink),(fmt(cash),ink),(fmt(value-gain if value is not None else None),ink),
+                   (fmt(value/assets if assets else None,".2%"),ink)]
+        else:
+            qty,price,value,gain,pct,day=d["position"]
+            h=d["item"]
+            cells=[(d["name"],ink),(fmt(value),muted),(fmt(gain,"+,.2f"),color(gain)),
+                   (fmt(gain/h.amount if gain is not None and h.amount else None,"+.2%"),color(gain)),
+                   (fmt(qty,",.0f"),ink),(h.code[-6:],muted),(fmt(price,".3f"),ink),(fmt(h.buy_price,".3f"),muted),
+                   (fmt(day,"+,.2f"),color(day)),(fmt(pct/100 if pct is not None else None,"+.2%"),color(pct))]
+        for x,(text,fg) in zip(w["cells"],cells):
+            x.configure(text=text,fg=self._fg_for(fg,"#ffffff"))
+            self._tint_fg_widget(x,"#ffffff",fg)
+
     def _create_summary_row(self, row_data: dict[str, object]) -> dict[str, object]:
         row_bg = self._row_bg(row_data.get("index", 1))
         row = tk.Frame(self.container, bg=row_bg)
@@ -1951,7 +2304,7 @@ class StockFloaterApp:
             text=str(row_data.get("base_text", "")),
             fg=ROW_MUTED_FG,
             bg=row_bg,
-            font=self._font(7, "Consolas"),
+            font=self._font(9, "Consolas"),
             anchor="w",
         )
         base_label.pack(anchor="w")
@@ -2037,12 +2390,12 @@ class StockFloaterApp:
     def _holding_price_display(self, quote: StockQuote | None) -> str:
         if not quote or quote.price is None:
             return "--"
-        return f"{quote.price:.2f}"
+        return f"{quote.price:.3f}"
 
     def _holding_display(self, holding: HoldingItem, quote: StockQuote | None) -> tuple[str, str, str]:
         amount = max(0.0, holding.amount)
         buy_price = max(0.0, holding.buy_price)
-        detail = f"投入 ¥{amount:,.2f}  成本 {buy_price:.3f}"
+        detail = f"持仓 {amount / buy_price if buy_price else 0:,.0f}  成本 {buy_price:.3f}"
         if not quote or quote.price is None or buy_price <= 0 or amount <= 0:
             return "--", "#bdbdbd", detail
         shares = amount / buy_price
@@ -2053,7 +2406,7 @@ class StockFloaterApp:
         sign = "+" if profit > 0 else "-" if profit < 0 else ""
         rate_sign = "+" if profit > 0 else ""
         detail += f"  市值 ¥{market_value:,.2f}"
-        return f"{sign}¥{abs(profit):,.0f} {rate_sign}{rate:.2f}%", color, detail
+        return f"{sign}¥{abs(profit):,.2f} {rate_sign}{rate:.2f}%", color, detail
 
     def _holdings_summary(
         self, holdings: list[HoldingItem], quotes: dict[str, StockQuote]
@@ -2078,7 +2431,7 @@ class StockFloaterApp:
         rate_sign = "+" if profit > 0 else ""
         base = f"总投入 ¥{total_amount:,.2f}   总市值 ¥{total_value:,.2f}"
         if priced:
-            profit_text = f"累计 {sign}¥{abs(profit):,.2f}  {rate_sign}{rate:.2f}%"
+            profit_text = f"持仓盈亏 {sign}¥{abs(profit):,.2f}  {rate_sign}{rate:.2f}%"
         else:
             profit_text = "累计 --（等待行情）"
             color = "#bdbdbd"
@@ -2129,7 +2482,7 @@ class StockFloaterApp:
             "code": tk.StringVar(value=item.code),
             "name": tk.StringVar(value=item.name),
             "amount": tk.StringVar(value=f"{item.amount:g}" if item.amount else ""),
-            "buy_price": tk.StringVar(value=f"{item.buy_price:g}" if item.buy_price else ""),
+            "buy_price": tk.StringVar(value=f"{item.buy_price:.12g}" if item.buy_price else ""),
             "group": tk.StringVar(value=item.group),
         }
         fields = (
@@ -2533,6 +2886,7 @@ class StockFloaterApp:
                 label = "显示价格" if item.price_hidden else "隐藏价格"
                 menu.add_command(label=label, command=lambda i=item: self.toggle_price(i))
         menu.add_separator()
+        menu.add_command(label="分享收益图片…",command=self._open_share)
         menu.add_command(label="设置", command=self.open_settings)
         menu.add_command(label="退出", command=self.close)
         menu.tk_popup(event.x_root, event.y_root)
@@ -2641,6 +2995,7 @@ class StockFloaterApp:
         return "break"
 
     def _save_window_geometry(self) -> None:
+        if self._compact: return
         self.root.update_idletasks()
         if self._maximized:
             return
@@ -2820,6 +3175,10 @@ class StockFloaterApp:
         text.pack(fill="both", expand=True, padx=12, pady=(12, 6))
         guide = (
             f"A股盯盘小窗 {APP_VERSION}\n\n"
+            "原作 xuanxuanjushi  ·  持仓版修改 © 2026 1187574340yangping-hash\n"
+            "原项目 github.com/xuanxuanjushi/A-Share-Floating-Quote\n\n"
+            "迷你条：悬停看个股，右键切换金额或百分比、截图导入和分享。\n"
+            "双击打开完整持仓，Esc 收起。分享前请检查预览，导入前请核对成本。\n\n"
             "操作指南：\n"
             "• 按住顶部左侧 ⠿ 图标拖动窗口；拖动四边调整宽高，边缘会显示拉伸光标。\n"
             "• 顶部标签切换「自选」和「我的持仓」；滚轮在列表任意位置上下滚动。\n"
@@ -3139,7 +3498,7 @@ class StockFloaterApp:
             amount_var = tk.StringVar(value=(f"{item.amount:g}" if item.amount else ""))
             text_entry(row, amount_var, 12).grid(row=0, column=5, padx=(0, 10))
             label(row, "买入价").grid(row=0, column=6, sticky="w", padx=(0, 4))
-            buy_price_var = tk.StringVar(value=(f"{item.buy_price:g}" if item.buy_price else ""))
+            buy_price_var = tk.StringVar(value=(f"{item.buy_price:.12g}" if item.buy_price else ""))
             text_entry(row, buy_price_var, 10).grid(row=0, column=7, padx=(0, 10))
             label(row, "分组").grid(row=0, column=8, sticky="w", padx=(0, 4))
             group_var = tk.StringVar(value=item.group)
@@ -3400,6 +3759,9 @@ class StockFloaterApp:
                 return None
 
             new_settings = AppSettings(
+                mini_percent=self.settings.mini_percent,
+                mini_x=self.settings.mini_x,mini_y=self.settings.mini_y,
+                cash_balance=self.settings.cash_balance, last_view=self._active_view,
                 stocks=stocks,
                 holdings=holdings,
                 boards=boards,
@@ -3688,7 +4050,7 @@ class StockFloaterApp:
             self.root.geometry(f"+{x}+{y}")
             self.root.update_idletasks()
         self._sync_backdrop()
-        if save:
+        if save and not self._compact:
             self.settings.window_x = x
             self.settings.window_y = y
             save_settings(self.settings)

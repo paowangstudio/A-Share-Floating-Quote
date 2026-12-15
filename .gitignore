@@ -9,6 +9,12 @@ build-pack/
 dist/
 backups/
 *.exe
+/config/settings.json*
+/config/backups/
+/config/*.corrupt*
+/ocr-test/
+*.bak
+.venv/
 
 # 日志与本机临时文件
 *.log
