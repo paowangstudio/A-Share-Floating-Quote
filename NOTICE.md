@@ -4,7 +4,7 @@
 
 原始项目为 [xuanxuanjushi/A-Share-Floating-Quote](https://github.com/xuanxuanjushi/A-Share-Floating-Quote)。感谢原作者 xuanxuanjushi 提供桌面盯盘工具和基础实现。原有代码、图标、文档等内容的权利由各自权利人保留。
 
-[持仓版](https://github.com/1187574340yangping-hash/A-Share-Floating-Quote) 修改部分 © 2026 1187574340yangping-hash。主要修改涉及持仓管理、迷你悬浮条、截图识别、对比同步及分享图片。具体贡献以 Git 提交记录为准。
+[持仓版](https://github.com/paowangstudio/A-Share-Floating-Quote) 修改部分 © 2026 paowangstudio。主要修改涉及持仓管理、迷你悬浮条、截图识别、对比同步及分享图片。具体贡献以 Git 提交记录为准。
 
 截至 2026-12-15，未在上游仓库发现明确的开源许可证。本声明仅记录来源与修改范围，不授予上游代码或整个项目新的许可。复制、修改、再分发或商业使用前，请确认相关权利及授权范围。
 

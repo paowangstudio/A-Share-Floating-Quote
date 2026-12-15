@@ -61,8 +61,8 @@ from .windowing import (
 from .tray import TrayIcon
 
 
-APP_VERSION = "v1.5.0"
-REPO_URL = "https://github.com/1187574340yangping-hash/A-Share-Floating-Quote"
+APP_VERSION = "v1.5.1"
+REPO_URL = "https://github.com/paowangstudio/A-Share-Floating-Quote"
 MIN_MAIN_SCALE = 0.5
 MAX_MAIN_SCALE = 1.8
 MAIN_RESIZE_HANDLE = 14
@@ -3175,7 +3175,7 @@ class StockFloaterApp:
         text.pack(fill="both", expand=True, padx=12, pady=(12, 6))
         guide = (
             f"A股盯盘小窗 {APP_VERSION}\n\n"
-            "原作 xuanxuanjushi  ·  持仓版修改 © 2026 1187574340yangping-hash\n"
+            "原作 xuanxuanjushi  ·  持仓版修改 © 2026 paowangstudio\n"
             "原项目 github.com/xuanxuanjushi/A-Share-Floating-Quote\n\n"
             "迷你条：悬停看个股，右键切换金额或百分比、截图导入和分享。\n"
             "双击打开完整持仓，Esc 收起。分享前请检查预览，导入前请核对成本。\n\n"
